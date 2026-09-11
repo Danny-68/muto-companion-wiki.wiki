@@ -67,20 +67,22 @@ Servo-positie via 0x50 is een **signed int8-waarde in graden** (niet raw 0-4095 
 
 **🛑 Al opgetreden hardware-risico (ongewijzigd):** het per-servo schrijfpad (0x41-LEG-commando in MutoLibCore) veroorzaakte een keer `OSError: [Errno 19] No such device`. Zie hierboven — CSPower's stall-protectie (0x06, default 3s) of een stroompiek tijdens gelijktijdig schrijven naar meerdere servo's op één USART zijn nu concrete kandidaat-oorzaken om te onderzoeken, niet langer een compleet open vraag.
 
-| Methode | Microduck | Muto (definitief, Yahboom-bevestigd + CSPower-doc) | Verdict |
+| Methode | Microduck | Muto (definitief, gevalideerd op hardware) | Verdict |
 |---|---|---|---|
-| `read() → Sensors` | `sync_read` per tick | **0x50 (of 0x60, nog te bevestigen), individueel per servo — geen bulk, definitief** | **Gesloten vraag**, alleen adres nog te verifiëren |
+| `read() → Sensors` | `sync_read` per tick, ~1-2ms | **`read_motor()` (0x50 bulk, alle 18 servo's in één transactie): 27,3ms gemiddeld, gemeten** | **Gesloten**, maar 15-25× trager dan Microduck |
 | `Sensors.velocities[N]` | present_velocity | Niet in Muto-baseboard-protocol. CSPower zelf heeft ook geen apart snelheid-terugmeld-register (0x3A-0x3B "运行速度" staat er wel maar betekenis is zelfs in Yahboom's eigen document met "?" gemarkeerd) | **NIET beschikbaar**, definitief |
 | `Sensors.currents_ma[N]` | present_current | CSPower 0x2E-0x2F bestaat, STM32 geeft het niet door — **Yahboom bevestigt: blijft zo** | **NIET beschikbaar via baseboard**, permanent |
-| `write(targets[N])` | `sync_write` | Gait-commando's (stabiel) of 0x41 per-poot (instabiel, zie waarschuwing) | Ongewijzigd |
+| `write(targets[N])` | `sync_write`, ~1-2ms | **`motor()` (0x40, single-servo): 0,02ms transmissietijd — vrijwel gratis om te versturen.** Gait-commando's blijven stabiel; 0x41 (`leg_motor`) blijft instabiel, zie waarschuwing | Schrijven is geen bottleneck |
 | `set_gain(kp)` | P-gain | Geen Kp-register in CSPower-document; runtime (0x2C/2D) en snelheid (0x12) zijn het dichtstbijzijnde equivalent | Bevestigd: geen directe Kp |
 | `set_torque(on)` | Torque-enable | CSPower 0x28, en/of MutoLibCore's `Servo_torque_on/off` | **1:1**, dubbel bevestigd |
 
-**Fase-1-taak, definitief en compleet:**
-1. 0x50 vs. 0x60 empirisch beslissen (eerste ding om te testen).
-2. Round-trip-tijd van 18× individuele reads — geen bulk-alternatief meer te hopen, dus dit bepaalt harde grenzen aan de haalbare update-rate.
-3. Oorzaak van de 0x41-`No such device`-fout, nu met concrete hypothese (stall-protectie/stroompiek) om tegen te toetsen.
-4. Exacte schaalfactor van de servo-positiewaarde die de baseboard-laag teruggeeft (raw 0-4095 vs. omgerekende graden).
+**Fase-1-taak: DEFINITIEF AFGESLOTEN (11 september 2026).**
+1. ~~0x50 vs. 0x60~~ **OPGELOST: 0x50 = servo-bulk-read, 0x60 = IMU (los onderwerp).**
+2. ~~Round-trip-tijd~~ **GEMETEN: 27,3ms voor een volledige read van alle 18 servo's — zie tabel.**
+3. Oorzaak van de 0x41-`No such device`-fout blijft open, met concrete hypothese (stall-protectie/stroompiek) om tegen te toetsen — dit is de enige overgebleven fase-1-vraag.
+4. ~~Schaalfactor~~ **OPGELOST: signed int8 graden, zie §1 hierboven.**
+
+**Conclusie voor de controle-architectuur:** ~20-25Hz (40-50ms) is de realistische bovengrens voor een joint-level control loop, niet Microduck's 50Hz. Dit moet worden meegenomen in elke toekomstige RL-trainingsopzet (mjlab `env.step`-tijd aanpassen) en in het ontwerp van `mutod.py`'s tick-rate.
 
 ---
 
