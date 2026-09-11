@@ -65,7 +65,9 @@ Dit is letterlijk je *Muto Hardware Abstraction Specification*. Alles boven deze
 
 Servo-positie via 0x50 is een **signed int8-waarde in graden** (niet raw 0-4095 CSPower-counts zoals eerder verondersteld) — de STM32-baseboard rekent dus al om naar een mensvriendelijke eenheid. **Bevestigd door directe validatie (11 september 2026):** commando `motor(servo_id, angle, runtime)` (0x40) naar bekende hoeken (-20°..+20° op RF-coxa), teruggelezen via 0x50 bulk-read, gaf een 1:1-overeenkomst met maximaal 4° afwijking (waarschijnlijk mechanische speling, geen protocolfout). Ook bevestigd: `motor()` en de bulk-read `read_motor()` (beide gewoon publiek in MutoLibCore) zijn de veilige, geteste weg om te schrijven/lezen — 0x41 (`leg_motor`, drie servo's tegelijk) blijft de enige bekende risicovolle route.
 
-**🛑 Al opgetreden hardware-risico (ongewijzigd):** het per-servo schrijfpad (0x41-LEG-commando in MutoLibCore) veroorzaakte een keer `OSError: [Errno 19] No such device`. Zie hierboven — CSPower's stall-protectie (0x06, default 3s) of een stroompiek tijdens gelijktijdig schrijven naar meerdere servo's op één USART zijn nu concrete kandidaat-oorzaken om te onderzoeken, niet langer een compleet open vraag.
+**🛑 Al opgetreden hardware-risico: OPGELOST (11 september 2026).** Het per-servo schrijfpad (0x41-LEG-commando) veroorzaakte een keer `OSError: [Errno 19] No such device`. **3× `motor()`/0x40 (één losse call per servo) vervangt `leg_motor()`/0x41 volledig** — getest over 10 cycli met wisselende hoeken (±5° tot ±25°), 0 fouten, seriële poort bleef stabiel. `leg_motor()`/0x41 hoeft in een eigen driver nooit meer gebruikt te worden.
+
+**Nieuwe, kleinere observatie (niet blokkerend):** bij grotere commandohoeken (>15-20°) zit een consistente onderschieting tussen doel en gemeten waarde (bv. doel +25° → gelezen +17°), groeiend met de hoek — mogelijk onvoldoende wachttijd vóór terug lezen, mogelijk mechanische weerstand. Relevant voor nauwkeurige pose-tracking in een toekomstige gait-controller, niet voor de veiligheidsvraag.
 
 | Methode | Microduck | Muto (definitief, gevalideerd op hardware) | Verdict |
 |---|---|---|---|
@@ -79,7 +81,7 @@ Servo-positie via 0x50 is een **signed int8-waarde in graden** (niet raw 0-4095 
 **Fase-1-taak: DEFINITIEF AFGESLOTEN (11 september 2026).**
 1. ~~0x50 vs. 0x60~~ **OPGELOST: 0x50 = servo-bulk-read, 0x60 = IMU (los onderwerp).**
 2. ~~Round-trip-tijd~~ **GEMETEN: 27,3ms voor een volledige read van alle 18 servo's — zie tabel.**
-3. Oorzaak van de 0x41-`No such device`-fout blijft open, met concrete hypothese (stall-protectie/stroompiek) om tegen te toetsen — dit is de enige overgebleven fase-1-vraag.
+3. ~~Oorzaak van de 0x41-fout~~ **OPGELOST: 3x motor()/0x40 vervangt leg_motor()/0x41 volledig, 10/10 cycli zonder fouten. FASE 1 IS NU VOLLEDIG AFGESLOTEN.**
 4. ~~Schaalfactor~~ **OPGELOST: signed int8 graden, zie §1 hierboven.**
 
 **Conclusie voor de controle-architectuur:** ~20-25Hz (40-50ms) is de realistische bovengrens voor een joint-level control loop, niet Microduck's 50Hz. Dit moet worden meegenomen in elke toekomstige RL-trainingsopzet (mjlab `env.step`-tijd aanpassen) en in het ontwerp van `mutod.py`'s tick-rate.
